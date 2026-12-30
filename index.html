@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Đăng nhập</title>
+<link rel="icon" href="data:,">
+<style>
+  html,body{margin:0;height:100%;background:#0d0a07;color:#e8d9b0;font:16px/1.5 system-ui,sans-serif}
+  #login{min-height:100%;display:grid;place-content:center;gap:14px;box-sizing:border-box;padding:24px}
+  #login h1{margin:0 0 4px;font-size:24px;font-weight:600}
+  #login label{display:grid;gap:5px;font-size:14px;color:#cbb98c}
+  #login input{font:inherit;font-size:16px;width:min(300px,80vw);box-sizing:border-box;padding:10px 12px;color:#f0dfb0;background:#1c140a;border:1px solid #6b4f22;border-radius:6px}
+  #login input:focus-visible{outline:2px solid #d9a441;outline-offset:1px}
+  #login button{font:inherit;font-weight:600;color:#1c1206;background:#d9a441;border:0;border-radius:6px;padding:11px;cursor:pointer}
+  #login button:hover,#login button:focus-visible{background:#f0c063}
+  #login button:disabled{opacity:.6;cursor:default}
+  #note{margin:0;min-height:1.5em;max-width:min(300px,80vw);font-size:14px;color:#f0a37a}
+</style>
+</head>
+<body>
+<form id="login">
+  <h1>Đăng nhập</h1>
+  <label>Tài khoản <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+  <label>Mật khẩu <input id="pass" name="password" type="password" autocomplete="current-password" required></label>
+  <button>Vào</button>
+  <p id="note" role="alert"></p>
+</form>
+<noscript>Trình duyệt đang tắt JavaScript.</noscript>
+<script src="khoa.js"></script>
+<script src="mo-khoa.js"></script>
+<script src="dang-nhap.js"></script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+const jxKey = {"rounds": 1000000, "salt": "SsCkz6j/JTGMLNqO9ZDKCg==", "iv": "LOCqVRz6FzHYw2cg", "key": "MM86RnZxFbupOHB45BGmVdW5r1QC5IJJatMp1wgwbHJ/DSN5DtEViePzJcwaTdir"};
+const jxNames = {"page": "1.bin", "host.js": "2.bin", "client.js": "3.bin", "game.js": "4.bin", "bang.js": "5.bin", "hinh1.js": "6.bin", "hinh2.js": "7.bin", "hinh3.js": "8.bin", "hinh4.js": "9.bin", "hinh5.js": "10.bin", "hinh6.js": "11.bin", "hinh7.js": "12.bin"};
