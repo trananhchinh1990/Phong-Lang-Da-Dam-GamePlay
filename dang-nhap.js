@@ -15,10 +15,12 @@
     if (button.disabled) return;
     button.disabled = true;
     note('');
+    button.textContent = 'Đang mở khóa…';
     let fileKey;
     try { fileKey = await jxLock.open(at('user').value, at('pass').value, jxKey); }
     catch {
       note('Sai tài khoản hoặc mật khẩu.');
+      button.textContent = 'Vào';
       button.disabled = false;
       at('pass').select();
       return;
@@ -26,10 +28,17 @@
     try {
       const key = await crypto.subtle.importKey('raw', fileKey, 'AES-GCM', false, ['decrypt']);
       // Each file is its iv and then the locked bytes. Its name is part of the lock.
-      window.jxFile = async name => {
+      window.jxFile = async (name, onBytes) => {
         const reply = await fetch('data/' + jxNames[name]);
         if (!reply.ok) throw new Error(`Không tải được dữ liệu (lỗi ${reply.status}). Tải lại trang để thử lại.`);
-        const all = await reply.arrayBuffer();
+        const chunks = [], reader = reply.body.getReader();
+        for (let size = 0; ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          onBytes?.(size += value.length);
+        }
+        const all = await new Blob(chunks).arrayBuffer();
         return new Uint8Array(await crypto.subtle.decrypt(
           { name: 'AES-GCM', iv: new Uint8Array(all, 0, 12), additionalData: new TextEncoder().encode(name) },
           key, new Uint8Array(all, 12)));
@@ -44,7 +53,7 @@
       // `jxHost` is a constant of the page and not a property of the window.
       jxHost.start(page.parts);
     } catch (error) {
-      if (at('note')) { note(String(error.message ?? error)); button.disabled = false; }
+      if (at('note')) { note(String(error.message ?? error)); button.textContent = 'Vào'; button.disabled = false; }
       else throw error;
     }
   });
