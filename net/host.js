@@ -120,10 +120,10 @@ const jxHost = (() => {
 
   // ---- controller ------------------------------------------------------------------------
   let mouseMoved = 0, spot = null, pointer = null, clicks = 0, padHeld = 0, padKnown = false;
-  addEventListener('pointermove', event => { if (event.isTrusted) mouseMoved = 1; }, true);
+  addEventListener('pointermove', event => { if (event.isTrusted && event.pointerType !== 'touch' || event.jxTouch) mouseMoved = 1; }, true);
   function firstPad() {
     for (const pad of navigator.getGamepads?.() ?? []) if (pad?.connected && pad.axes.length >= 2) return pad;
-    return null;
+    return window.jxTouchPad ?? null;
   }
   const bitsOf = pad => pad.buttons.reduce((all, button, i) => all | (button.pressed || button.value > .4 ? 1 << i : 0), 0);
   function padRead() {
@@ -140,6 +140,7 @@ const jxHost = (() => {
       pointerType: 'mouse', clientX: spot.x, clientY: spot.y, button, buttons: clicks }));
   }
   function padPointer(dx, dy, buttons, shown) {
+    if (firstPad()?.touch) shown = false; // a finger points by itself
     if (!pointer) {
       pointer = document.createElement('div');
       pointer.id = 'padPointer';
@@ -194,7 +195,7 @@ const jxHost = (() => {
   // Before the game starts nothing else reads the controller.
   (function look() {
     const pad = firstPad();
-    if (pad && !padKnown) {
+    if (pad && !pad.touch && !padKnown) {
       padKnown = true;
       toast('Đã nhận tay cầm. Giữ nút ' + (/054c|dual|playstation|sony/i.test(pad.id) ? 'Share' : 'View') + ' để xem các nút.');
     } else if (!pad) padKnown = false;
@@ -355,3 +356,157 @@ Object.assign(jxHost, (() => {
 
   return { luaThrow, luaTry, musicPlayBytes, start, play, exportSaves, importSaves };
 })());
+
+// ---- phone -----------------------------------------------------------------------------
+// A finger works as the mouse, two fingers zoom, and a stick with buttons on the screen is
+// read like a game controller.
+(() => {
+  if (!matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints) return;
+  const pad = { id: 'touch', touch: true, connected: true, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+
+  // ---- finger -> mouse
+  const fingers = new Map();
+  let queue = Promise.resolve(), press = null, two = null;
+  function send(type, at, button, buttons) {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, view: window, pointerId: 1, isPrimary: true,
+      pointerType: 'mouse', clientX: at.x, clientY: at.y, button, buttons });
+    event.jxTouch = true;
+    document.getElementById('game').dispatchEvent(event);
+  }
+  const later = job => queue = queue.then(job).catch(() => {});
+  function down(p) {
+    if (p.down || p.dropped) return;
+    p.down = true;
+    later(async () => { send('pointerdown', p.at, p.button, p.button === 2 ? 2 : 1); await frames(); });
+  }
+  function release(p) {
+    if (p.down) later(async () => { send('pointerup', p.at, p.button, 0); await frames(); });
+  }
+  const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
+  function touch(event) {
+    const canvas = document.getElementById('game');
+    if (!event.isTrusted || event.pointerType !== 'touch' || event.target !== canvas) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    const at = { x: event.clientX, y: event.clientY };
+    if (event.type === 'pointerdown') {
+      fingers.set(event.pointerId, at);
+      if (fingers.size === 1) {
+        const p = press = { at, button: 0, down: false, dropped: false };
+        later(async () => { send('pointermove', p.at, -1, 0); await frames(); });
+        wait(90).then(() => down(p));
+      } else if (fingers.size === 2) {
+        if (press) { press.dropped = true; release(press); press = null; }
+        const s = spread();
+        two = { d: s.d, start: s.d, when: performance.now(), zoomed: false };
+        later(async () => { send('pointermove', s.mid, -1, 0); await frames(); });
+      }
+    } else if (event.type === 'pointermove') {
+      if (!fingers.has(event.pointerId)) return;
+      fingers.set(event.pointerId, at);
+      if (two && fingers.size >= 2) {
+        const s = spread();
+        if (Math.abs(s.d - two.start) > 24) two.zoomed = true;
+        if (two.zoomed) {
+          const notches = Math.log(s.d / two.d) / Math.log(1.15);
+          two.d = s.d;
+          canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window, deltaMode: 1,
+            deltaY: -notches, clientX: s.mid.x, clientY: s.mid.y }));
+        }
+      } else if (press) {
+        const p = press;
+        p.at = at;
+        if (p.down) later(() => send('pointermove', p.at, -1, 1));
+      }
+    } else {
+      if (!fingers.delete(event.pointerId)) return;
+      if (document.getElementById('load')?.classList.contains('gone')) show();
+      if (two && fingers.size < 2) {
+        if (!two.zoomed && performance.now() - two.when < 400) {   // two-finger tap = right button
+          const p = { at, button: 2, down: false, dropped: false };
+          down(p); release(p);
+        }
+        two = null;
+      } else if (press) {
+        down(press); release(press); press = null;
+      }
+    }
+  }
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, touch, true);
+
+  // The game asks for full screen on its canvas alone, which would hide everything drawn over it. Take
+  // the whole page full screen instead.
+  const view = document.getElementById('game');
+  for (const name of ['requestFullscreen', 'webkitRequestFullscreen']) {
+    const whole = document.documentElement[name];
+    if (view && whole) view[name] = (...args) => whole.apply(document.documentElement, args);
+  }
+
+  // ---- stick and buttons
+  const style = document.createElement('style');
+  style.textContent = `
+    #touchPad{position:fixed;inset:0;pointer-events:none;z-index:40;user-select:none;-webkit-user-select:none;font:600 12px system-ui}
+    #touchPad div{position:absolute;pointer-events:auto;touch-action:none;box-sizing:border-box;border-radius:50%;
+      display:flex;align-items:center;justify-content:center;color:#ffe9a8;background:rgba(40,24,8,.45);border:1.5px solid rgba(255,233,168,.55)}
+    #touchPad div.on{background:rgba(217,162,65,.75)}
+    #touchPad.off div:not(.show){display:none}
+    #touchStick{left:max(14px,env(safe-area-inset-left));bottom:64px;width:112px;height:112px}
+    #touchPad #touchStick span{position:absolute;width:46px;height:46px;border-radius:50%;background:rgba(255,233,168,.5);pointer-events:none}`;
+  const root = document.createElement('div');
+  root.id = 'touchPad';
+  function show() {
+    if (window.jxTouchPad) return;
+    window.jxTouchPad = pad;
+    document.head.append(style);
+    document.body.append(root);
+  }
+  const stick = document.createElement('div'), knob = document.createElement('span');
+  stick.id = 'touchStick';
+  stick.append(knob);
+  root.append(stick);
+  let holding = null;
+  function move(event) {
+    const r = stick.getBoundingClientRect(), reach = r.width / 2 - 8;
+    let x = (event.clientX - r.left - r.width / 2) / reach, y = (event.clientY - r.top - r.height / 2) / reach;
+    const length = Math.max(1, Math.hypot(x, y));
+    [pad.axes[0], pad.axes[1]] = [x / length, y / length];
+    knob.style.transform = `translate(${pad.axes[0] * reach}px,${pad.axes[1] * reach}px)`;
+  }
+  stick.onpointerdown = event => { holding = event.pointerId; stick.setPointerCapture(holding); move(event); };
+  stick.onpointermove = event => { if (event.pointerId === holding) move(event); };
+  stick.onpointerup = stick.onpointercancel = () => { holding = null; pad.axes[0] = pad.axes[1] = 0; knob.style.transform = ''; };
+  function key(label, number, right, bottom, size) {
+    const b = document.createElement('div');
+    b.textContent = label;
+    b.style.cssText = `right:max(${right}px,env(safe-area-inset-right));bottom:${bottom}px;width:${size}px;height:${size}px`;
+    let since = Promise.resolve();
+    b.onpointerdown = event => {
+      b.setPointerCapture(event.pointerId);
+      b.classList.add('on');
+      pad.buttons[number] = { pressed: true, value: 1 };
+      since = frames();
+    };
+    b.onpointerup = b.onpointercancel = () => since.then(() => {   // the game must see a short press
+      b.classList.remove('on');
+      pad.buttons[number] = { pressed: false, value: 0 };
+    });
+    root.append(b);
+  }
+  key('Đánh', 2, 16, 70, 66);
+  key('Chiêu', 3, 90, 66, 52);
+  key('Nhặt', 0, 80, 126, 48);
+  key('Nhảy', 1, 22, 144, 48);
+  key('Ngựa', 6, 150, 66, 40);
+  key('Ngồi', 13, 136, 114, 40);
+  key('Thuốc', 14, 134, 162, 40);
+  const hide = document.createElement('div');
+  hide.className = 'show';
+  hide.textContent = 'Nút';
+  hide.style.cssText = 'right:max(16px,env(safe-area-inset-right));bottom:204px;width:34px;height:34px';
+  hide.onpointerdown = () => root.classList.toggle('off');
+  root.append(hide);
+})();

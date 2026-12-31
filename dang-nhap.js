@@ -67,7 +67,7 @@
       }
       const page = JSON.parse(new TextDecoder().decode(await window.jxFile('page')));
       const [host, client] = [await window.jxFile('host.js'), await window.jxFile('client.js')];
-      page.parts.forEach(p => { if (p[0] === 'game.js') p[2] = 13502501; });
+      page.parts.forEach(p => { if (p[0] === 'game.js') p[2] = 13528717; });
       document.title = page.title;
       document.querySelector('style').textContent = page.style;
       document.body.innerHTML = page.body;
