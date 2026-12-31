@@ -50,8 +50,9 @@
           { name: 'AES-GCM', iv: new Uint8Array(all, 0, 12), additionalData: new TextEncoder().encode(name) },
           key, new Uint8Array(all, 12)));
       };
-      // "Làm nét": dùng bộ máy game mới (mã chương trình, không khóa) trên cùng dữ liệu đã khóa.
-      if (look === 'net') {
+      // Cả hai nút dùng bộ máy game trong net/ (mã chương trình, không khóa) trên cùng dữ liệu đã khóa;
+      // chỉ khác nhau ở bộ lọc làm nét.
+      {
         const locked = window.jxFile;
         const plain = { 'host.js': 'net/host.js', 'client.js': 'net/client.js', 'game.js': 'net/game.bin' };
         window.jxFile = async (name, onBytes) => {
@@ -62,11 +63,11 @@
           onBytes?.(all.length);
           return all;
         };
-        window.jxLook = 'net';
+        window.jxLook = look;
       }
       const page = JSON.parse(new TextDecoder().decode(await window.jxFile('page')));
       const [host, client] = [await window.jxFile('host.js'), await window.jxFile('client.js')];
-      if (look === 'net') page.parts.forEach(p => { if (p[0] === 'game.js') p[2] = 13507378; });
+      page.parts.forEach(p => { if (p[0] === 'game.js') p[2] = 13502908; });
       document.title = page.title;
       document.querySelector('style').textContent = page.style;
       document.body.innerHTML = page.body;
