@@ -1,6 +1,7 @@
 (() => {
   const at = id => document.getElementById(id);
-  const button = document.querySelector('#login button');
+  let button = document.querySelector('#login button');
+  let label = button.textContent;
   const note = text => { at('note').textContent = text; };
   if (location.protocol === 'file:') note('Trang này chỉ chạy khi đã đưa lên web.');
 
@@ -12,16 +13,22 @@
 
   at('login').addEventListener('submit', async event => {
     event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true;
+    const buttons = [...document.querySelectorAll('#login button')];
+    if (buttons.some(b => b.disabled)) return;
+    // Enter trong ô mật khẩu tính là nút đầu (Nguyên bản).
+    button = event.submitter ?? buttons[0];
+    label = button.textContent;
+    const look = button.value;
+    const busy = on => buttons.forEach(b => { b.disabled = on; });
+    busy(true);
     note('');
     button.textContent = 'Đang mở khóa…';
     let fileKey;
     try { fileKey = await jxLock.open(at('user').value, at('pass').value, jxKey); }
     catch {
       note('Sai tài khoản hoặc mật khẩu.');
-      button.textContent = 'Vào';
-      button.disabled = false;
+      button.textContent = label;
+      busy(false);
       at('pass').select();
       return;
     }
@@ -43,8 +50,23 @@
           { name: 'AES-GCM', iv: new Uint8Array(all, 0, 12), additionalData: new TextEncoder().encode(name) },
           key, new Uint8Array(all, 12)));
       };
+      // "Làm nét": dùng bộ máy game mới (mã chương trình, không khóa) trên cùng dữ liệu đã khóa.
+      if (look === 'net') {
+        const locked = window.jxFile;
+        const plain = { 'host.js': 'net/host.js', 'client.js': 'net/client.js', 'game.js': 'net/game.bin' };
+        window.jxFile = async (name, onBytes) => {
+          if (!plain[name]) return locked(name, onBytes);
+          const reply = await fetch(plain[name]);
+          if (!reply.ok) throw new Error(`Không tải được dữ liệu (lỗi ${reply.status}). Tải lại trang để thử lại.`);
+          const all = new Uint8Array(await reply.arrayBuffer());
+          onBytes?.(all.length);
+          return all;
+        };
+        window.jxLook = 'net';
+      }
       const page = JSON.parse(new TextDecoder().decode(await window.jxFile('page')));
       const [host, client] = [await window.jxFile('host.js'), await window.jxFile('client.js')];
+      if (look === 'net') page.parts.forEach(p => { if (p[0] === 'game.js') p[2] = 13507378; });
       document.title = page.title;
       document.querySelector('style').textContent = page.style;
       document.body.innerHTML = page.body;
@@ -53,7 +75,7 @@
       // `jxHost` is a constant of the page and not a property of the window.
       jxHost.start(page.parts);
     } catch (error) {
-      if (at('note')) { note(String(error.message ?? error)); button.textContent = 'Vào'; button.disabled = false; }
+      if (at('note')) { note(String(error.message ?? error)); button.textContent = label; busy(false); }
       else throw error;
     }
   });
